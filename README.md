@@ -6,6 +6,8 @@
 
 🇺🇸 [Read in English](README.en.md)
 
+![Diagrama de funcionamento](docs/diagrama.pt-BR.svg)
+
 Ferramenta de linha de comando + skill para o **Claude Code** editar sites WordPress feitos com o
 **Elementor clássico** (widgets: título, texto, botão, imagem) pela API REST — com cópia local versionada no git,
 backup antes de cada gravação, confirmação explícita e desfazer.

@@ -6,6 +6,8 @@
 
 🇧🇷 [Leia em português](README.md)
 
+![How it works diagram](docs/diagrama.en.svg)
+
 A command-line tool plus a **Claude Code** skill to edit WordPress sites built with **classic Elementor**
 widgets (heading, text, button, image) through the REST API — with a git-versioned local copy, a backup before every
 write, explicit confirmation and undo.
