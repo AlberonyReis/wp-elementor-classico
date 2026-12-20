@@ -92,6 +92,10 @@ python3 testes/teste_wpel.py
 ```
 Offline tests (no WordPress needed); they also run on every push.
 
+## Contributing
+
+Every contribution is welcome: bug reports, ideas, docs, translations or code. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## Citing
 
 See [`CITATION.cff`](CITATION.cff) or the "Cite this repository" button on GitHub.

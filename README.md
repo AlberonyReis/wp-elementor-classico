@@ -89,6 +89,10 @@ Testes sem internet (não precisam de WordPress); também rodam a cada envio ao 
 - Trocar imagem pelo `mudar` só troca o endereço; o ideal é subir na Biblioteca de Mídia e ajustar também o `image.id` no JSON.
 - Páginas com elementos **atômicos** do Elementor 4.3+: use o MCP oficial do Elementor.
 
+## Como contribuir
+
+Toda contribuição é bem-vinda: problemas, ideias, documentação, traduções ou código. Veja o [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 ## Como citar
 
 Veja o [`CITATION.cff`](CITATION.cff) ou o botão "Cite this repository" no GitHub.
