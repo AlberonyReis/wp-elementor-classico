@@ -96,6 +96,10 @@ Offline tests (no WordPress needed); they also run on every push.
 
 Every contribution is welcome: bug reports, ideas, docs, translations or code. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+## Reporting a vulnerability
+
+Please don't open a public issue: see [`SECURITY.md`](SECURITY.md) (private reporting on GitHub).
+
 ## Citing
 
 See [`CITATION.cff`](CITATION.cff) or the "Cite this repository" button on GitHub.

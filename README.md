@@ -93,6 +93,10 @@ Testes sem internet (não precisam de WordPress); também rodam a cada envio ao 
 
 Toda contribuição é bem-vinda: problemas, ideias, documentação, traduções ou código. Veja o [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+## Segurança: relatar vulnerabilidade
+
+Não abra issue pública: veja o [`SECURITY.md`](SECURITY.md) (relato privado pelo GitHub).
+
 ## Como citar
 
 Veja o [`CITATION.cff`](CITATION.cff) ou o botão "Cite this repository" no GitHub.
