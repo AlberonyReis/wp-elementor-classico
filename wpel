@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""wpel — edita páginas do Elementor clássico (widgets) pela API REST do WordPress.
+
+Uso:
+  wpel <site> puxar                       baixa páginas, posts e o JSON do Elementor (com snapshot no git)
+  wpel <site> lista                       lista páginas e posts
+  wpel <site> textos <página>             lista os campos editáveis da página, numerados
+  wpel <site> mudar <página> <n> <texto>  muda o campo n na cópia local
+  wpel <site> diff [<página>]             mostra o que mudou na cópia local
+  wpel <site> enviar <página> [--sim]     sem --sim só mostra; com --sim grava no site (guarda backup antes)
+  wpel <site> desfazer <página> [--sim]   devolve ao site a versão de antes do último envio
+  wpel <site> criar <modelo> <slug> <título> [--sim]   página nova em RASCUNHO com o layout da página <modelo>
+  wpel <site> lixeira <tipo> <id>... [--sim]   manda posts/páginas para a lixeira (tipo: posts|pages)
+
+<página> pode ser o id ou o slug.
+Pasta dos sites: $WPEL_DIR (padrão ~/sites); cada site em <pasta>/<site>/site.json com {"url": "https://..."}.
+Credencial: ~/.config/wpel/<site> com "usuario:senha-de-aplicativo" (permissão 600). Nunca no git.
+"""
+import base64, json, os, re, secrets, subprocess, sys, urllib.parse, urllib.request, urllib.error, html, datetime
+
+RAIZ = os.path.expanduser(os.environ.get("WPEL_DIR", "~/sites"))
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def erro(msg):
+    print("erro:", msg, file=sys.stderr)
+    sys.exit(1)
+
+
+class Site:
+    def __init__(self, nome):
+        if not re.fullmatch(r"[a-z0-9-]+", nome):
+            erro("nome de site inválido")
+        self.nome = nome
+        self.pasta = os.path.join(RAIZ, nome)
+        cfg = os.path.join(self.pasta, "site.json")
+        if not os.path.exists(cfg):
+            erro(f"falta {cfg} com {{\"url\": \"https://...\"}}")
+        self.url = json.load(open(cfg))["url"].rstrip("/")
+        cred = os.path.expanduser(f"~/.config/wpel/{nome}")
+        with open(cred) as f:
+            self._auth = "Basic " + base64.b64encode(f.read().strip().encode()).decode()
+        self.conteudo = os.path.join(self.pasta, "conteudo")
+        self.backup = os.path.join(self.pasta, "backup")
+
+    # --- API ---
+    def api(self, caminho, metodo="GET", dados=None):
+        req = urllib.request.Request(
+            f"{self.url}/wp-json/wp/v2/{caminho}", method=metodo,
+            data=json.dumps(dados).encode() if dados is not None else None,
+            # "Accept: application/json" e User-Agent de script fazem o ModSecurity de algumas hospedagens devolver 406
+            headers={"Authorization": self._auth, "User-Agent": UA, "Accept": "*/*", "Accept-Language": "pt-BR",
+                     "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            corpo = e.read().decode(errors="replace")[:300]
+            erro(f"{metodo} {caminho}: HTTP {e.code} {corpo}")
+
+    def todos(self, tipo):
+        return self.api(f"{tipo}?context=edit&per_page=100&status=any")
+
+    # --- arquivos locais ---
+    def arq(self, tipo, item_id):
+        return os.path.join(self.conteudo, tipo, f"{item_id}.json")
+
+    def arq_el(self, item_id):
+        return os.path.join(self.conteudo, "elementor", f"{item_id}.json")
+
+    def achar(self, ref):
+        """devolve (tipo, id) a partir de id ou slug, olhando a cópia local"""
+        for tipo in ("pages", "posts"):
+            d = os.path.join(self.conteudo, tipo)
+            if not os.path.isdir(d):
+                continue
+            for n in os.listdir(d):
+                p = json.load(open(os.path.join(d, n)))
+                if str(p["id"]) == ref or p["slug"] == ref:
+                    return tipo, p["id"]
+        erro(f"página '{ref}' não encontrada; rode 'puxar' antes")
+
+    def git(self, *args, saida=False):
+        r = subprocess.run(["git", "-C", self.pasta, *args], capture_output=True, text=True)
+        return r.stdout if saida else r.returncode
+
+
+def salvar(caminho, obj):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho, "w") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+
+
+def compacto(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+# --- campos editáveis do Elementor clássico ---
+CAMPOS = {  # widgetType -> chaves de settings que são texto ou link
+    "heading": ["title", "link.url"],
+    "text-editor": ["editor"],
+    "button": ["text", "link.url"],
+    "image": ["image.url", "caption", "link.url"],
+    "icon": ["link.url"],
+    "icon-box": ["title_text", "description_text", "link.url"],
+    "image-box": ["title_text", "description_text", "link.url"],
+    "html": ["html"],
+}
+
+
+def pegar(d, chave):
+    for k in chave.split("."):
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def pôr(d, chave, valor):
+    ks = chave.split(".")
+    for k in ks[:-1]:
+        d = d.setdefault(k, {})
+    d[ks[-1]] = valor
+
+
+def campos(elementos):
+    """lista (widget, chave, settings) em ordem de leitura"""
+    saida = []
+    def andar(els):
+        for e in els:
+            w = e.get("widgetType")
+            if e.get("elType") == "widget" and w in CAMPOS:
+                for c in CAMPOS[w]:
+                    if pegar(e.get("settings", {}), c) not in (None, ""):
+                        saida.append((w, c, e["settings"]))
+            andar(e.get("elements", []))
+    andar(elementos)
+    return saida
+
+
+def legível(v):
+    t = re.sub(r"<[^>]+>", " ", str(v))
+    return re.sub(r"\s+", " ", html.unescape(t)).strip()
+
+
+# --- comandos ---
+def puxar(s):
+    n = 0
+    vistos = set()
+    for tipo in ("pages", "posts"):
+        for p in s.todos(tipo):
+            vistos.add(s.arq(tipo, p["id"]))
+            vistos.add(s.arq_el(p["id"]))
+            meta = p.get("meta") or {}
+            el = meta.get("_elementor_data") if isinstance(meta, dict) else None
+            base = {k: p.get(k) for k in ("id", "slug", "status", "link", "modified", "template")}
+            base["title"] = p["title"]["raw"]
+            base["content"] = p["content"]["raw"]
+            if tipo == "posts":
+                base["excerpt"] = p["excerpt"]["raw"]
+            salvar(s.arq(tipo, p["id"]), base)
+            if el:
+                salvar(s.arq_el(p["id"]), json.loads(el))
+            n += 1
+    # itens que sumiram do site (lixeira ou apagados) saem da cópia local; o git guarda o histórico
+    for sub in ("pages", "posts", "elementor"):
+        d = os.path.join(s.conteudo, sub)
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if os.path.join(d, f) not in vistos:
+                os.remove(os.path.join(d, f))
+    if s.git("rev-parse") != 0:
+        s.git("init", "-q")
+    s.git("add", "-A", "conteudo")
+    if s.git("diff", "--cached", "--quiet") != 0:
+        s.git("-c", "user.name=wpel", "-c", "user.email=wpel@localhost", "commit", "-q",
+              "-m", f"puxar {datetime.datetime.now():%Y-%m-%d %H:%M}")
+        print(f"{n} itens baixados; snapshot novo no git")
+    else:
+        print(f"{n} itens baixados; nada mudou desde o último snapshot")
+
+
+def lista(s):
+    for tipo in ("pages", "posts"):
+        d = os.path.join(s.conteudo, tipo)
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            p = json.load(open(os.path.join(d, n)))
+            el = "elementor" if os.path.exists(s.arq_el(p["id"])) else ""
+            print(f"{tipo:5} {p['id']:>5} {p['status']:8} {p['slug']:40} {el}")
+
+
+def textos(s, ref):
+    _, i = s.achar(ref)
+    if not os.path.exists(s.arq_el(i)):
+        erro("essa página não usa Elementor; o texto está em conteudo/*/%s.json (campo content)" % i)
+    for n, (w, c, st) in enumerate(campos(json.load(open(s.arq_el(i)))), 1):
+        t = legível(pegar(st, c))
+        print(f"{n:4}  {w:11} {c:16} {t[:110]}{'…' if len(t) > 110 else ''}")
+
+
+def mudar(s, ref, num, texto):
+    _, i = s.achar(ref)
+    dados = json.load(open(s.arq_el(i)))
+    lst = campos(dados)
+    num = int(num)
+    if not 1 <= num <= len(lst):
+        erro(f"campo {num} não existe (1 a {len(lst)})")
+    w, c, st = lst[num - 1]
+    antes = pegar(st, c)
+    if w == "text-editor" and not texto.lstrip().startswith("<"):
+        texto = f"<p>{html.escape(texto, quote=False)}</p>"
+    pôr(st, c, texto)
+    salvar(s.arq_el(i), dados)
+    print(f"campo {num} ({w}.{c}):\n  antes:  {legível(antes)[:200]}\n  depois: {legível(texto)[:200]}")
+
+
+def diff(s, ref=None):
+    alvo = [os.path.relpath(s.arq_el(s.achar(ref)[1]), s.pasta)] if ref else ["conteudo"]
+    print(s.git("diff", "--", *alvo, saida=True) or "nada mudou na cópia local")
+
+
+def remoto_el(s, tipo, i):
+    p = s.api(f"{tipo}/{i}?context=edit&_fields=id,meta")
+    return json.loads((p.get("meta") or {}).get("_elementor_data") or "[]")
+
+
+def gravar(s, tipo, i, dados):
+    s.api(f"{tipo}/{i}", "POST", {"meta": {"_elementor_data": compacto(dados)}})
+
+
+def enviar(s, ref, sim):
+    tipo, i = s.achar(ref)
+    rel = os.path.relpath(s.arq_el(i), s.pasta)
+    base = s.git("show", f"HEAD:{rel}", saida=True)
+    if not base:
+        erro("sem snapshot dessa página; rode 'puxar'")
+    local = json.load(open(s.arq_el(i)))
+    if local == json.loads(base):
+        print("nada mudou na cópia local")
+        return
+    print(s.git("diff", "--stat", "--", rel, saida=True).strip())
+    if not sim:
+        print("só mostrei; rode de novo com --sim para gravar no site")
+        return
+    remoto = remoto_el(s, tipo, i)
+    if remoto != json.loads(base):
+        erro("a página mudou no site depois do último 'puxar' (alguém editou no painel). "
+             "Rode 'puxar' e refaça a mudança.")
+    os.makedirs(s.backup, exist_ok=True)
+    bk = os.path.join(s.backup, f"{i}-{datetime.datetime.now():%Y%m%d-%H%M%S}.json")
+    salvar(bk, remoto)
+    gravar(s, tipo, i, local)
+    if remoto_el(s, tipo, i) != local:
+        erro(f"gravei, mas a leitura de volta não bate. Backup em {bk}")
+    s.git("add", rel)
+    s.git("-c", "user.name=wpel", "-c", "user.email=wpel@localhost", "commit", "-q",
+          "-m", f"enviar {ref} ({tipo} {i})")
+    print(f"gravado no site e conferido. Backup do anterior: {bk}")
+
+
+def desfazer(s, ref, sim):
+    tipo, i = s.achar(ref)
+    bks = sorted(f for f in os.listdir(s.backup) if f.startswith(f"{i}-")) if os.path.isdir(s.backup) else []
+    if not bks:
+        erro("não há backup dessa página")
+    bk = os.path.join(s.backup, bks[-1])
+    print(f"vou devolver {bk}")
+    if not sim:
+        print("rode de novo com --sim para gravar")
+        return
+    dados = json.load(open(bk))
+    gravar(s, tipo, i, dados)
+    salvar(s.arq_el(i), dados)
+    os.rename(bk, bk + ".usado")
+    s.git("add", "-A", "conteudo")
+    s.git("-c", "user.name=wpel", "-c", "user.email=wpel@localhost", "commit", "-q", "-m", f"desfazer {ref}")
+    print("devolvido.")
+
+
+def ids_novos(el):
+    el["id"] = secrets.token_hex(4)[:7]
+    for f in el.get("elements", []):
+        ids_novos(f)
+
+
+def criar(s, modelo, slug, titulo, sim):
+    """Página nova em rascunho com o layout (e os textos) da página modelo; depois troque os textos com 'mudar'."""
+    tipo, i = s.achar(modelo)
+    if tipo != "pages":
+        erro("o modelo tem que ser uma página")
+    if s.api(f"pages?slug={urllib.parse.quote(slug)}&status=any&_fields=id"):
+        erro(f"já existe página com o slug '{slug}'")
+    dados = json.load(open(s.arq_el(i)))
+    for el in dados:
+        ids_novos(el)
+    base = json.load(open(s.arq("pages", i)))
+    meta = s.api(f"pages/{i}?context=edit&_fields=meta")["meta"]
+    print(f"nova página '{titulo}' (/{slug}/) em RASCUNHO, layout de '{base['slug']}', modelo de página '{base['template']}'")
+    if not sim:
+        print("rode de novo com --sim para criar")
+        return
+    r = s.api("pages", "POST", {
+        "title": titulo, "slug": slug, "status": "draft", "template": base["template"],
+        "meta": {"_elementor_edit_mode": "builder",
+                 "_elementor_template_type": meta.get("_elementor_template_type") or "wp-page",
+                 "_elementor_page_settings": meta.get("_elementor_page_settings") or {},
+                 "_elementor_data": compacto(dados)}})
+    if remoto_el(s, "pages", r["id"]) != dados:
+        erro(f"criei a página {r['id']}, mas a leitura de volta não bate")
+    print(f"criada: id {r['id']} (rascunho). Rode 'puxar' e depois 'textos {slug}' para trocar os textos.")
+    print(f"prévia (logado no painel): {s.url}/?page_id={r['id']}&preview=true")
+
+
+def lixeira(s, tipo, ids, sim):
+    if tipo not in ("posts", "pages"):
+        erro("tipo tem que ser posts ou pages")
+    for i in ids:
+        p = s.api(f"{tipo}/{int(i)}?context=edit&_fields=id,slug,status")
+        print(f"{tipo} {p['id']} {p['slug']} ({p['status']})" + ("" if sim else "  [só mostrando]"))
+        if sim:
+            s.api(f"{tipo}/{int(i)}", "DELETE")  # sem force=true: vai para a lixeira, dá para restaurar
+    if not sim:
+        print("rode de novo com --sim para mandar para a lixeira")
+
+
+def main(a):
+    sim = "--sim" in a
+    a = [x for x in a if x != "--sim"]
+    if len(a) < 2:
+        print(__doc__)
+        sys.exit(0)
+    s, cmd, r = Site(a[0]), a[1], a[2:]
+    match cmd:
+        case "puxar": puxar(s)
+        case "lista": lista(s)
+        case "textos" if len(r) == 1: textos(s, r[0])
+        case "mudar" if len(r) == 3: mudar(s, *r)
+        case "diff": diff(s, *r[:1])
+        case "enviar" if len(r) == 1: enviar(s, r[0], sim)
+        case "desfazer" if len(r) == 1: desfazer(s, r[0], sim)
+        case "criar" if len(r) == 3: criar(s, *r, sim)
+        case "lixeira" if len(r) >= 2: lixeira(s, r[0], r[1:], sim)
+        case _: print(__doc__); sys.exit(1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
