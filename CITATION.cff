@@ -4,14 +4,14 @@ title: "wp-elementor-classico (wpel)"
 abstract: "Ferramenta de linha de comando e skill para o Claude Code que editam páginas do Elementor clássico pela API REST do WordPress, com cópia local versionada no git, campos numerados, diff, backup antes de cada gravação, checagem de conflito, conferência por leitura de volta e desfazer."
 type: software
 authors:
-  - given-names: "Alberony Farias"
-    name-particle: "dos"
-    family-names: "Reis"
-    name-suffix: "Junior"
+  - given-names: "Alberony Farias dos"
+    family-names: "Reis Junior"
     alias: "AlberonyReis"
-version: "1.0.0"
+    orcid: "https://orcid.org/0009-0007-6479-9922"
+version: "1.0.1"
 date-released: "2026-12-20"
 license: MIT
+doi: "10.5281/zenodo.25459398"
 repository-code: "https://github.com/AlberonyReis/wp-elementor-classico"
 keywords:
   - wordpress
