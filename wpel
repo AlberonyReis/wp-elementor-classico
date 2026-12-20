@@ -36,7 +36,7 @@ class Site:
         cfg = os.path.join(self.pasta, "site.json")
         if not os.path.exists(cfg):
             erro(f"falta {cfg} com {{\"url\": \"https://...\"}}")
-        self.url = json.load(open(cfg))["url"].rstrip("/")
+        self.url = ler(cfg)["url"].rstrip("/")
         cred = os.path.expanduser(f"~/.config/wpel/{nome}")
         with open(cred) as f:
             self._auth = "Basic " + base64.b64encode(f.read().strip().encode()).decode()
@@ -75,7 +75,7 @@ class Site:
             if not os.path.isdir(d):
                 continue
             for n in os.listdir(d):
-                p = json.load(open(os.path.join(d, n)))
+                p = ler(os.path.join(d, n))
                 if str(p["id"]) == ref or p["slug"] == ref:
                     return tipo, p["id"]
         erro(f"página '{ref}' não encontrada; rode 'puxar' antes")
@@ -83,6 +83,11 @@ class Site:
     def git(self, *args, saida=False):
         r = subprocess.run(["git", "-C", self.pasta, *args], capture_output=True, text=True)
         return r.stdout if saida else r.returncode
+
+
+def ler(caminho):
+    with open(caminho) as f:
+        return json.load(f)
 
 
 def salvar(caminho, obj):
@@ -184,7 +189,7 @@ def lista(s):
     for tipo in ("pages", "posts"):
         d = os.path.join(s.conteudo, tipo)
         for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-            p = json.load(open(os.path.join(d, n)))
+            p = ler(os.path.join(d, n))
             el = "elementor" if os.path.exists(s.arq_el(p["id"])) else ""
             print(f"{tipo:5} {p['id']:>5} {p['status']:8} {p['slug']:40} {el}")
 
@@ -193,14 +198,14 @@ def textos(s, ref):
     _, i = s.achar(ref)
     if not os.path.exists(s.arq_el(i)):
         erro("essa página não usa Elementor; o texto está em conteudo/*/%s.json (campo content)" % i)
-    for n, (w, c, st) in enumerate(campos(json.load(open(s.arq_el(i)))), 1):
+    for n, (w, c, st) in enumerate(campos(ler(s.arq_el(i))), 1):
         t = legível(pegar(st, c))
         print(f"{n:4}  {w:11} {c:16} {t[:110]}{'…' if len(t) > 110 else ''}")
 
 
 def mudar(s, ref, num, texto):
     _, i = s.achar(ref)
-    dados = json.load(open(s.arq_el(i)))
+    dados = ler(s.arq_el(i))
     lst = campos(dados)
     num = int(num)
     if not 1 <= num <= len(lst):
@@ -234,7 +239,7 @@ def enviar(s, ref, sim):
     base = s.git("show", f"HEAD:{rel}", saida=True)
     if not base:
         erro("sem snapshot dessa página; rode 'puxar'")
-    local = json.load(open(s.arq_el(i)))
+    local = ler(s.arq_el(i))
     if local == json.loads(base):
         print("nada mudou na cópia local")
         return
@@ -268,7 +273,7 @@ def desfazer(s, ref, sim):
     if not sim:
         print("rode de novo com --sim para gravar")
         return
-    dados = json.load(open(bk))
+    dados = ler(bk)
     gravar(s, tipo, i, dados)
     salvar(s.arq_el(i), dados)
     os.rename(bk, bk + ".usado")
@@ -290,10 +295,10 @@ def criar(s, modelo, slug, titulo, sim):
         erro("o modelo tem que ser uma página")
     if s.api(f"pages?slug={urllib.parse.quote(slug)}&status=any&_fields=id"):
         erro(f"já existe página com o slug '{slug}'")
-    dados = json.load(open(s.arq_el(i)))
+    dados = ler(s.arq_el(i))
     for el in dados:
         ids_novos(el)
-    base = json.load(open(s.arq("pages", i)))
+    base = ler(s.arq("pages", i))
     meta = s.api(f"pages/{i}?context=edit&_fields=meta")["meta"]
     print(f"nova página '{titulo}' (/{slug}/) em RASCUNHO, layout de '{base['slug']}', modelo de página '{base['template']}'")
     if not sim:

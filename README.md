@@ -1,5 +1,10 @@
 # wp-elementor-classico (wpel)
 
+[![testes](https://github.com/AlberonyReis/wp-elementor-classico/actions/workflows/testes.yml/badge.svg)](https://github.com/AlberonyReis/wp-elementor-classico/actions/workflows/testes.yml)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green.svg)](LICENSE)
+
+🇺🇸 [Read in English](README.en.md)
+
 Ferramenta de linha de comando + skill para o **Claude Code** editar sites WordPress feitos com o
 **Elementor clássico** (widgets: título, texto, botão, imagem) pela API REST — com cópia local versionada no git,
 backup antes de cada gravação, confirmação explícita e desfazer.
@@ -61,6 +66,13 @@ cp -r skill/wp-elementor-classico ~/.claude/skills/
 Depois é só pedir em português: *"troca o telefone do rodapé do meusite"*. A skill manda o Claude puxar, mostrar a
 diferença, esperar o seu ok, gravar e conferir com print.
 
+## Testes
+
+```bash
+python3 testes/teste_wpel.py
+```
+Testes sem internet (não precisam de WordPress); também rodam a cada envio ao GitHub.
+
 ## Segurança
 
 - Usuário **Editor** + senha de aplicativo: dá para revogar a qualquer momento no perfil, sem trocar a senha de ninguém.
@@ -73,6 +85,10 @@ diferença, esperar o seu ok, gravar e conferir com print.
 - Edita o conteúdo das páginas; cabeçalho e rodapé do **tema** e configurações do Elementor ficam no painel.
 - Trocar imagem pelo `mudar` só troca o endereço; o ideal é subir na Biblioteca de Mídia e ajustar também o `image.id` no JSON.
 - Páginas com elementos **atômicos** do Elementor 4.3+: use o MCP oficial do Elementor.
+
+## Como citar
+
+Veja o [`CITATION.cff`](CITATION.cff) ou o botão "Cite this repository" no GitHub.
 
 ## Licença
 

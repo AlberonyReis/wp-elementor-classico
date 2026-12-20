@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "Se você usar este software, cite-o assim. / If you use this software, please cite it as below."
+title: "wp-elementor-classico (wpel)"
+abstract: "Ferramenta de linha de comando e skill para o Claude Code que editam páginas do Elementor clássico pela API REST do WordPress, com cópia local versionada no git, campos numerados, diff, backup antes de cada gravação, checagem de conflito, conferência por leitura de volta e desfazer."
+type: software
+authors:
+  - given-names: "Alberony Farias"
+    name-particle: "dos"
+    family-names: "Reis"
+    name-suffix: "Junior"
+    alias: "AlberonyReis"
+version: "1.0.0"
+date-released: "2026-12-20"
+license: MIT
+repository-code: "https://github.com/AlberonyReis/wp-elementor-classico"
+keywords:
+  - wordpress
+  - elementor
+  - rest-api
+  - claude-code
+  - claude-skill
+  - cli
+  - python
